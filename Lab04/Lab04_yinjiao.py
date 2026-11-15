@@ -22,13 +22,13 @@ tmax = 10000
 seconds_per_year = 365 * 24 * 3600
 
 
-def snowball_earth(npoints, dt, tmax, lam, epsilon, albedo, mode):
+def snowball_earth(npoints, dt, tmax, lam, epsilon, albedo, mode, initial_temp=None, dynamic=False, gamma=1.0):
     """Run the model and return the final temperature profile."""
     dlat = 180 / npoints # Latitude spacing.
     lats = np.linspace(dlat/2., 180-dlat/2., npoints) # Lat cell centers.
     dy = R * np.deg2rad(dlat)
     dt_sec = dt * seconds_per_year
-    Temp = temp_warm(lats)
+    Temp = temp_warm(lats) if initial_temp is None else np.full(npoints, initial_temp, dtype=float) if np.isscalar(initial_temp) else np.array(initial_temp, dtype=float).copy()
 
     # Diffusion matrix with no-flux boundaries
     E = np.diag(np.ones(npoints-1), 1)
@@ -41,7 +41,8 @@ def snowball_earth(npoints, dt, tmax, lam, epsilon, albedo, mode):
     B[0, :], B[-1, :] = 0, 0
     Axz = np.sin(np.deg2rad(lats))
     area_gradient = B @ Axz
-    insol = insolation(S0, lats)
+    insol = insolation(S0 * gamma, lats)
+
 
     for _ in range(int(tmax/dt)):
         rhs = Temp.copy()
@@ -50,13 +51,21 @@ def snowball_earth(npoints, dt, tmax, lam, epsilon, albedo, mode):
             rhs += lam * dt_sec * (B @ Temp) * area_gradient / Axz
 
         if mode >= 3:
-            # Convert to Kelvin for outgoing radiation
-            forcing = (insol*(1-albedo) - epsilon*sigma*(Temp+273.15)**4) / (rho*C*dz)
+            if dynamic:
+                # Update ice cover from the current temperature
+                albedo_now = np.full(npoints, 0.3)
+                loc_ice = Temp <= -10
+                albedo_now[loc_ice] = 0.6
+            else:
+                albedo_now = albedo
+
+            forcing = (insol*(1-albedo_now) - epsilon*sigma*(Temp+273.15)**4) / (rho*C*dz)
             rhs += dt_sec * forcing
 
         Temp = np.linalg.solve(L, rhs)
 
     return lats, Temp
+
 
 
 lats, T_diff = snowball_earth(npoints, dt, tmax, lam, epsilon, albedo, 1)
@@ -158,3 +167,80 @@ plt.show()
 print(f'Best diffusivity: {best_lam:.0f} m²/s')
 print(f'Best emissivity: {best_eps:.2f}')
 print(f'Final RMSE: {final_rmse:.2f} °C')
+
+
+# Task 3: Initial Conditions and Ice-Albedo Feedback
+
+lam_best = best_lam
+epsilon_best = best_eps
+
+_, T_hot = snowball_earth(npoints, dt, tmax, lam_best, epsilon_best, albedo, 3, initial_temp=60, dynamic=True)
+_, T_cold = snowball_earth(npoints, dt, tmax, lam_best, epsilon_best, albedo, 3, initial_temp=-60, dynamic=True)
+
+# Flash freeze: warm initial temperatures with ice-covered albedo
+_, T_flash = snowball_earth(npoints, dt, tmax, lam_best, epsilon_best, 0.6, 3, initial_temp=target)
+
+plt.figure(figsize=(8, 5))
+plt.plot(plot_lats, target, 'k--', label='Initial warm Earth')
+plt.plot(plot_lats, T_hot, color='tab:red', label='Hot Earth (60°C)')
+plt.plot(plot_lats, T_cold, color='tab:blue', label='Cold Earth (-60°C)')
+plt.plot(plot_lats, T_flash, color='tab:purple', label='Flash freeze (α = 0.6)')
+plt.axhline(-10, color='gray', linestyle=':', label='Freezing threshold')
+plt.xlabel('Latitude (°)')
+plt.ylabel('Temperature (°C)')
+plt.title('Task 3: Initial Conditions and Equilibrium')
+plt.legend(fontsize=9)
+plt.grid(alpha=0.3)
+plt.tight_layout()
+plt.savefig(fig_dir / 'Task3_Initial_Conditions.png', dpi=300)
+plt.show()
+
+weights = np.sin(np.deg2rad(lats))
+
+print(f'Hot Earth: {np.average(T_hot, weights=weights):.2f} °C')
+print(f'Cold Earth: {np.average(T_cold, weights=weights):.2f} °C')
+print(f'Flash freeze: {np.average(T_flash, weights=weights):.2f} °C')
+
+# Check whether the frozen state persists with dynamic albedo
+_, T_flash_dynamic = snowball_earth(npoints, dt, tmax, lam_best, epsilon_best, albedo, 3, initial_temp=T_flash, dynamic=True)
+
+print(f'Flash freeze after releasing fixed albedo: {np.average(T_flash_dynamic, weights=weights):.2f} °C')
+
+
+# Task 4: Solar Forcing and Hysteresis
+
+gamma_up = np.round(np.arange(0.4, 1.401, 0.05), 2)
+gamma_down = gamma_up[::-1]
+tmax_hysteresis = 50000
+weights = np.sin(np.deg2rad(lats))
+
+# Allow more time for the first frozen state
+T_start = np.full(npoints, -60.0)
+_, T_start = snowball_earth(npoints, dt, 50000, lam_best, epsilon_best, albedo, 3, initial_temp=T_start, dynamic=True, gamma=0.4)
+mean_up, mean_down = [], []
+
+# Increase solar forcing from a frozen Earth
+for gamma in gamma_up:
+    _, T_start = snowball_earth(npoints, dt, tmax_hysteresis, lam_best, epsilon_best, albedo, 3, initial_temp=T_start, dynamic=True, gamma=gamma)
+    mean_up.append(np.average(T_start, weights=weights))
+
+# Decrease solar forcing from the final warm state
+for gamma in gamma_down:
+    _, T_start = snowball_earth(npoints, dt, tmax_hysteresis, lam_best, epsilon_best, albedo, 3, initial_temp=T_start, dynamic=True, gamma=gamma)
+    mean_down.append(np.average(T_start, weights=weights))
+
+plt.figure(figsize=(8, 5))
+plt.plot(gamma_up, mean_up, 'o-', color='tab:red', label='Increasing solar forcing')
+plt.plot(gamma_down, mean_down, 's-', color='tab:blue', label='Decreasing solar forcing')
+plt.axvline(1.0, color='gray', linestyle='--', label='Present-day solar forcing')
+plt.xlabel('Solar multiplier (γ)')
+plt.ylabel('Global mean temperature (°C)')
+plt.title('Task 4: Snowball Earth Hysteresis')
+plt.legend()
+plt.grid(alpha=0.3)
+plt.tight_layout()
+plt.savefig(fig_dir / 'Task4_Hysteresis.png', dpi=300)
+plt.show()
+
+print(f'Increasing branch: {np.round(mean_up, 2)}')
+print(f'Decreasing branch: {np.round(mean_down, 2)}')
