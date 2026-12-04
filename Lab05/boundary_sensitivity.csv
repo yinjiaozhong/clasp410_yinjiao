@@ -1,0 +1,6 @@
+Scenario,North_offset,South_offset,Travel_years,Distance_km,Final_x_km,Final_y_km,Status
+Baseline,0,0,21.81957424135087,13.540546391842014,11.238316231079274,0.0,Reached municipal water supply
+North high,5,0,15.134407047820718,11.485491993696472,9.421521921117694,0.0,Reached municipal water supply
+North low,-5,0,15.525604096415492,8.394450561696472,10.496411898602178,10.0,Exited through North boundary
+South high,0,5,46.40327001581462,16.91325401731238,13.615251949690492,0.0,Reached municipal water supply
+South low,0,-5,14.753549291903115,12.223355893908945,10.054686391608953,0.0,Reached municipal water supply
