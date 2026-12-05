@@ -1,8 +1,12 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.interpolate import interp1d
+import pandas as pd
+from pathlib import Path
+from scipy.interpolate import interp1d, RegularGridInterpolator
 from scipy.sparse import spdiags, kron, eye
 from scipy.sparse.linalg import spsolve
+
+Path("Lab05/figures").mkdir(parents=True, exist_ok=True)
 
 # Task 1: Create the computational grid
 
@@ -246,8 +250,6 @@ assert np.all(dot_product <= 1e-12), "Flow direction validation failed"
 print("Flow direction validation passed!")
 
 # Task 8: Track contamination trajectory
-from scipy.interpolate import RegularGridInterpolator
-
 # Effective porosity assumption
 porosity = 1.0
 
@@ -352,9 +354,24 @@ print("Mean transport speed:", travel_distance/travel_days if travel_days > 0 el
 
 # Task 9: Sensitivity and uncertainty analysis
 
-import pandas as pd
 
 def track_particle(K_test, dt=86400, max_years=100, x_grid=x, y_grid=y, grad_x=dphi_dx, grad_y=dphi_dy):
+    """
+    Track the contaminant particle using the Forward Euler method.
+
+    Inputs:
+        K_test: hydraulic conductivity (m/s)
+        dt: time step (s)
+        max_years: maximum simulation time (years)
+        x_grid, y_grid: grid coordinates (m)
+        grad_x, grad_y: fluid potential gradients (m/s^2)
+
+    Returns:
+        path: particle coordinates (m)
+        travel time (days)
+        distance: total travel distance (m)
+        status: final transport status
+    """
     # Calculate transport velocity
     u_test = -K_test/g*grad_x/porosity
     v_test = -K_test/g*grad_y/porosity
@@ -521,6 +538,19 @@ plt.show()
 
 # Solve groundwater potential for different grid resolutions
 def solve_groundwater(dx_test, dy_test, north_offset=0, south_offset=0):
+    """
+    Solve the groundwater potential for a given grid and boundary conditions.
+
+    Inputs:
+        dx_test, dy_test: grid spacing (m)
+        north_offset: northern boundary perturbation (m^2/s^2)
+        south_offset: southern boundary perturbation (m^2/s^2)
+
+    Returns:
+        x_test, y_test: grid coordinates (m)
+        phi_test: fluid potential field (m^2/s^2)
+        grad_x, grad_y: fluid potential gradients (m/s^2)
+    """
     x_test = np.arange(0, Lx+dx_test, dx_test)
     y_test = np.arange(0, Ly+dy_test, dy_test)
     Nx_test, Ny_test = len(x_test)-2, len(y_test)-2
